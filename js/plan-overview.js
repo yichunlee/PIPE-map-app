@@ -106,38 +106,8 @@ async function _loadProjectProgressBackground(pipelines) {
     }
     
     console.log(`🔄 背景載入 ${needLoad.length} 個工程進度...`);
-
-    // 🚀 效能（2026-11-08）：原本用 for...await 一個工程接一個工程「排隊」抓，
-    // 20 個工程就是 20 輪來回，全部載完要好幾秒。改成同時最多 6 個並行
-    // （瀏覽器對同一網域的連線上限約 6），總時間約縮短為原本的 1/6。
-    // 統計欄也改成「同一畫格只重畫一次」，避免並行完成時連續重建 DOM。
-    let statsQueued = false;
-    const refreshStats = () => {
-        if (statsQueued) return;
-        statsQueued = true;
-        requestAnimationFrame(() => {
-            statsQueued = false;
-            if (!currentPipeline) showProjectStatsPanel(pipelines);
-        });
-    };
-    const queue = needLoad.slice();
-    const CONCURRENCY = 6;
-    const worker = async () => {
-        while (queue.length) {
-            await _loadOnePipelineProgress(queue.shift());
-            refreshStats();
-        }
-    };
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
-    if (!currentPipeline) showProjectStatsPanel(pipelines);
-
-    console.log('✅ 所有工程進度載入完成');
-    // 若使用者正在檢視「完成狀況」，資料到齊後重畫一次
-    if (typeof refreshCompletionViewIfOn === 'function') refreshCompletionViewIfOn();
-}
-
-// 載入單一工程的進度（舊架構 segments + 新架構 branches），供上面的並行佇列使用
-async function _loadOnePipelineProgress(pipeline) {
+    
+    for (const pipeline of needLoad) {
         try {
             // 同時抓舊架構 segments 和新架構 branches
             const [progressData, smallData] = await Promise.all([
@@ -168,6 +138,13 @@ async function _loadOnePipelineProgress(pipeline) {
         } catch (e) {
             reportLoadFail('progress:' + pipeline.id, e, pipeline.name + ' 的進度', { batch: true });
         }
+        // 只在計畫大地圖時才更新統計欄
+        if (!currentPipeline) showProjectStatsPanel(pipelines);
+    }
+    
+    console.log('✅ 所有工程進度載入完成');
+    // 若使用者正在檢視「完成狀況」，資料到齊後重畫一次
+    if (typeof refreshCompletionViewIfOn === 'function') refreshCompletionViewIfOn();
 }
 
 // 🆕 在計畫總覽（大地圖）上畫出單一工程的制水閥標記

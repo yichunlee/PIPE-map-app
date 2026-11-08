@@ -131,14 +131,7 @@ function requireViewer() {
 }
 
 // 初始化 - 自動載入資料（不強制登入）
-// 🚀 效能（2026-11-08）：原本掛在 window 'load'，要等「所有」圖片、外部函式庫
-// 都下載完才開始抓資料。改成 DOMContentLoaded：defer 的 js 都已執行完（Leaflet、
-// 各模組都可用），就立刻開始跟後端要資料，不再空等。
-function _onAppReady(fn) {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn);
-    else fn();
-}
-_onAppReady(function() {
+window.addEventListener('load', function() {
     console.log('🚀 系統初始化...');
     
     // 嘗試從 localStorage 取得使用者資訊

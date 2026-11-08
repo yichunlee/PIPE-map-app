@@ -2,21 +2,6 @@
 // photos.js — 施工照片上傳/瀏覽功能
 // ============================================================
 
-// 需要時才載入外部函式庫（同一網址只載一次，重複呼叫會共用同一個 Promise）
-const _scriptLoads = {};
-function _loadScriptOnce(src) {
-    if (!_scriptLoads[src]) {
-        _scriptLoads[src] = new Promise((resolve, reject) => {
-            const s = document.createElement('script');
-            s.src = src;
-            s.onload = resolve;
-            s.onerror = () => { delete _scriptLoads[src]; reject(new Error('載入失敗：' + src)); };
-            document.head.appendChild(s);
-        });
-    }
-    return _scriptLoads[src];
-}
-
 // 開啟照片面板
 window.openPhotoPanel = async function(pipelineId, segmentNumber, smallIndex) {
     // 移除舊面板
@@ -540,19 +525,8 @@ window.exportPhotoReport = async function() {
         if (allItems.length === 0) { showToast('沒有照片資料', 'warning'); return; }
 
         // 3. 用 docx library 產生 Word
-        // 🚀 2026-11-08：這兩個函式庫很大（docx 約 1MB），原本每次開網站都下載，
-        // 現在改成第一次按匯出時才載入，之後瀏覽器會快取。
-        try {
-            if (!window.docx || !window.html2canvas) showToast('載入匯出元件中…', 'info', 3000);
-            await Promise.all([
-                window.docx ? null : _loadScriptOnce('https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js'),
-                window.html2canvas ? null : _loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),
-            ]);
-        } catch (e) {
-            console.warn('匯出元件載入失敗:', e);
-        }
         if (!window.docx) {
-            showToast('docx 函式庫載入失敗，請檢查網路後再試', 'error');
+            showToast('docx 函式庫未載入，請重新整理頁面', 'error');
             return;
         }
 

@@ -4,10 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>管線施工進度管理系統 v3.5</title>
-    <!-- 🚀 2026-11-08：Leaflet 改從 cdnjs（Cloudflare，台灣有節點）載入，unpkg 在台灣常常很慢 -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <!-- defer：下載不阻塞 HTML 解析，執行仍保證依原順序（Leaflet 先於 map.js） -->
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+    <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <link rel="stylesheet" href="css/ui.css?v=edbb17fe">
     <link rel="stylesheet" href="css/layout.css?v=4250788c">
     <link rel="stylesheet" href="css/login.css?v=c1bb3c9d">
@@ -458,7 +457,7 @@
     <script defer src="js/config.js?v=03b83b39"></script>
     <script defer src="js/utils.js?v=66ff43ed"></script>
     <script defer src="js/api.js?v=22406a88"></script>
-    <script defer src="js/auth.js?v=aadf6e71"></script>
+    <script defer src="js/auth.js?v=5a68cb93"></script>
     <script defer src="js/data.js?v=60cbaf0f"></script>
     <script defer src="js/map.js?v=c96c0d7f"></script>
     <script defer src="js/map-features.js?v=f88d5e63"></script>
@@ -480,15 +479,16 @@
     <script defer src="js/gantt.js?v=30c49ebf"></script>
     <script defer src="js/scurve.js?v=67b627a8"></script>
     <script defer src="js/settings.js?v=882a3b85"></script>
-    <script defer src="js/plan-overview.js?v=550957fc"></script>
+    <script defer src="js/plan-overview.js?v=a5f53818"></script>
     <script defer src="js/path-edit.js?v=2ecbcb5d"></script>
     <script defer src="js/segments.js?v=0957739d"></script>
     <script defer src="js/branch-edit.js?v=d1363663"></script>
     <script defer src="js/pipeline-crud.js?v=053063ce"></script>
     <script defer src="js/dxf-export.js?v=d93b87ed"></script>
     <script defer src="js/elevation.js?v=bb2eeee2"></script>
-    <!-- 🚀 2026-11-08：docx / html2canvas 只有「匯出照片 Word」才用到，改由 photos.js 按下匯出時才載入 -->
-    <script defer src="js/photos.js?v=1341339b"></script>
+    <script defer src="https://unpkg.com/docx@8.5.0/build/index.umd.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script defer src="js/photos.js?v=6cab4164"></script>
     <script defer src="js/user-mgmt.js?v=160f72db"></script>
     <script defer src="js/accounting.js?v=3cbb77e4"></script>
     <script defer src="js/default-layers.js?v=6c2707b3"></script>
