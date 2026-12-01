@@ -224,12 +224,13 @@ function displayRoadworkMarkers() {
     roadworkPolyLayer = L.layerGroup();
     roadworkPointLayer = L.layerGroup();
 
-    // 疊放順序：已結束(灰) → 施工/待進場(綠) → 未核發(紅)。
-    // 後加入者在上層，所以最需要被看到的「未核發」不會被蓋住。
+    // 疊放順序：已結束(灰) → 未核發(紅) → 施工/待進場(綠)。
+    // 後加入者在上層。2026-12-01 改為「綠色在最上層」：同一路段新舊案重疊時，
+    // 優先看到已核准、正在施工期間內的範圍；紅色虛線未核發仍會在綠色範圍外露出。
     const shown = rwFiltered();
     const ordered = shown.filter(c => rwStatus(c) === 'ended')
-        .concat(shown.filter(c => rwStatus(c) === 'active'))
-        .concat(shown.filter(c => rwStatus(c) === 'pending'));
+        .concat(shown.filter(c => rwStatus(c) === 'pending'))
+        .concat(shown.filter(c => rwStatus(c) === 'active'));
 
     ordered.forEach(c => {
         const st = rwStatus(c);
