@@ -190,7 +190,8 @@ function updateRoadworkCount() {
 }
 
 // ---------- 繪製 ----------
-function rwPopup(c) {
+// ar／layer：使用者點的那一塊挖掘範圍（2026-12-01 加入：計算範圍內管線長度與預估經費）
+function rwPopup(c, ar, layer) {
     const st = rwStatus(c);
     let h = '<div style="min-width:230px;max-width:320px;font-size:12px;">';
     h += '<div style="font-weight:bold;color:' + RW_STATUS_COLOR[st] + ';margin-bottom:6px;">🚧 自來水挖掘許可' +
@@ -211,6 +212,10 @@ function rwPopup(c) {
     if (c.permitNo) h += '<div style="margin:3px 0;color:#666;"><b>許可證號：</b>' + rwEsc(c.permitNo) + '</div>';
     if (c.issueDate) h += '<div style="margin:3px 0;color:#666;"><b>發證：</b>' + rwEsc(c.issueDate) + '（' + rwEsc(c.permitState) + '）</div>';
     h += '<div style="margin:3px 0;color:#999;font-size:11px;">申請書編號 ' + rwEsc(c.appNo) + '</div>';
+    // 範圍內管線長度＋預估可執行經費（只算點選的這一塊）
+    if (ar && ar.coords && ar.coords.length >= 3 && typeof permitPipeCalcPlaceholder === 'function') {
+        h += permitPipeCalcPlaceholder(ar.coords, layer);
+    }
     // 導航：用第一個挖掘面的第一個座標當目的地
     var _p0 = (c.areas && c.areas[0] && c.areas[0].coords && c.areas[0].coords[0]) || null;
     if (_p0 && typeof buildNavLink === 'function') h += buildNavLink(_p0[0], _p0[1]);
@@ -237,8 +242,9 @@ function displayRoadworkMarkers() {
         const color = RW_STATUS_COLOR[st];
         // popup 內容改成點開才產生：上千筆案件先把 HTML 字串全部組好非常吃時間，
         // 但使用者實際上只會點開其中幾個。Leaflet 的 bindPopup 支援傳函式。
-        const popup = () => rwPopup(c);
         c.areas.forEach(ar => {
+            // 每一塊範圍各自的彈出視窗：只計算「點的這一塊」範圍內的管線
+            const popup = (layer) => rwPopup(c, ar, layer);
             if (ar.coords.length >= 3) {
                 const poly = L.polygon(ar.coords, {
                     color: color, weight: 2, fillColor: color,
