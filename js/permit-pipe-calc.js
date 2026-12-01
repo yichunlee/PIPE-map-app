@@ -103,10 +103,20 @@ function _ppcOverlap(s, e, intervals) {
     return sum;
 }
 
+// 計算範圍跟著畫面走：
+//   ・個別工程畫面（currentPipeline 有值）→ 只算這個工程
+//   ・計畫大地圖 → 計畫內所有工程
 function _ppcPipelinesInScope() {
+    const cur = (typeof currentPipeline !== 'undefined') ? currentPipeline : null;
+    if (cur) return [cur];
     const all = (typeof allPipelines !== 'undefined' && allPipelines) ? allPipelines : [];
     const proj = (typeof currentProject !== 'undefined') ? currentProject : null;
     return proj ? all.filter(p => p.projectName === proj.name) : all;
+}
+function _ppcScopeKey() {
+    const cur = (typeof currentPipeline !== 'undefined') ? currentPipeline : null;
+    const proj = (typeof currentProject !== 'undefined') ? currentProject : null;
+    return cur ? 'pl:' + cur.id : 'proj:' + (proj ? proj.name : '');
 }
 
 // 逐一走訪工程的小段（新架構 branches／舊架構 segments），cb(軸線座標, 小段)
@@ -210,7 +220,8 @@ async function _ppcCompute(areaCoords) {
         });
     }
     rows.sort((a, b) => (a.pipeline.name || '').localeCompare(b.pipeline.name || '') || b.len - a.len);
-    return { rows, notLoaded };
+    const single = (typeof currentPipeline !== 'undefined') && !!currentPipeline;
+    return { rows, notLoaded, single };
 }
 
 function _ppcRender(res) {
@@ -222,19 +233,23 @@ function _ppcRender(res) {
     if (!res.rows.length) {
         h += '<div style="color:#999;">' + (res.notLoaded
             ? '工程進度載入中，請稍候再點一次'
-            : '這個範圍內沒有目前計畫的管線') + '</div></div>';
+            : (res.single ? '這個範圍內沒有這個工程的管線' : '這個範圍內沒有目前計畫的管線')) +
+             '</div></div>';
         return h;
     }
 
-    let tot = 0, totDone = 0, est = 0, missing = 0;
+    let tot = 0, totDone = 0, est = 0, missing = 0, lastPl = null;
     res.rows.forEach(r => {
         const todo = r.len - r.done;
         tot += r.len; totDone += r.done;
-        h += '<div style="margin:3px 0;line-height:1.4;">' +
-             '<div style="color:#333;">' + _ppcEsc(r.pipeline.name || r.pipeline.id) + '</div>' +
-             '<div style="color:#666;padding-left:8px;">' + (_ppcEsc(r.label) || '（未設定工法）') +
+        if (r.pipeline !== lastPl) {          // 同一工程只顯示一次名稱
+            h += '<div style="color:#333;margin-top:3px;">' + _ppcEsc(r.pipeline.name || r.pipeline.id) + '</div>';
+            lastPl = r.pipeline;
+        }
+        h += '<div style="color:#666;padding-left:8px;margin:2px 0;line-height:1.4;">' +
+             (_ppcEsc(r.label) || '（未設定工法）') +
              '　<b>' + fmtM(r.len) + ' m</b>' +
-             '<span style="color:#999;">（已完成 ' + fmtM(r.done) + ' m）</span></div></div>';
+             '<span style="color:#999;">（已完成 ' + fmtM(r.done) + ' m）</span></div>';
         if (money && todo > 0.05) {
             if (r.unitPrice) est += todo * r.unitPrice; else missing++;
         }
@@ -260,13 +275,14 @@ function _ppcRender(res) {
 // 算好的結果暫存 30 秒：Leaflet 的 popup.update() 會重新呼叫內容函式，
 // 有暫存才能直接回傳結果，不會又產生一個「計算中」再算一次（無限循環）。
 // 30 秒後再點會重新計算，反映最新的完工狀態。
-const _ppcResultCache = new WeakMap();   // areaCoords → { html, at }
+const _ppcResultCache = new WeakMap();   // areaCoords → { scope, html, at }
 const PPC_CACHE_MS = 30000;
 
 // 產生彈出視窗裡的區塊：有暫存就直接顯示，沒有就先顯示「計算中」，算完再填入
 function permitPipeCalcPlaceholder(areaCoords, layer) {
+    const scope = _ppcScopeKey();
     const hit = _ppcResultCache.get(areaCoords);
-    if (hit && Date.now() - hit.at < PPC_CACHE_MS) return hit.html;
+    if (hit && hit.scope === scope && Date.now() - hit.at < PPC_CACHE_MS) return hit.html;
 
     const id = 'ppc-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
     setTimeout(async () => {
@@ -277,7 +293,7 @@ function permitPipeCalcPlaceholder(areaCoords, layer) {
             console.warn('路權範圍管線計算失敗', e);
             html = '<div style="color:#999;margin-top:6px;">管線長度計算失敗</div>';
         }
-        _ppcResultCache.set(areaCoords, { html, at: Date.now() });
+        _ppcResultCache.set(areaCoords, { scope, html, at: Date.now() });
         const el = document.getElementById(id);
         if (!el) return;                       // 使用者已關掉視窗
         const pop = layer && layer.getPopup && layer.getPopup();
