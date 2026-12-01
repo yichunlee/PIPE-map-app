@@ -472,7 +472,7 @@ function updateSegmentLabel(segmentNumber, completedLength, segLength) {
     const newText = `${item.methodLabel} ${Math.round(completedLength)}m/${Math.round(item.segLength || segLength)}m`;
     item.marker.setIcon(L.divIcon({
         className: 'segment-label',
-        html: `<div style="background:transparent;color:${item.color};padding:3px 6px;border-radius:3px;font-size:10px;font-weight:700;white-space:nowrap;border:none;pointer-events:none;text-shadow:-1px -1px 0 white,1px -1px 0 white,-1px 1px 0 white,1px 1px 0 white,0 0 3px white,0 0 3px white;">${newText}</div>`,
+        html: `<div style="background:transparent;color:${readableTextColor(item.color)};padding:3px 6px;border-radius:3px;font-size:10px;font-weight:700;white-space:nowrap;border:none;pointer-events:none;text-shadow:-1px -1px 0 white,1px -1px 0 white,-1px 1px 0 white,1px 1px 0 white,0 0 3px white,0 0 3px white;">${newText}</div>`,
         iconSize: null,
         iconAnchor: [-50, 15]
     }));

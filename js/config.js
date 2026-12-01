@@ -107,6 +107,40 @@ const DISTINCT_COLORS = [
     '#00E676'  // 螢光綠
 ];
 
+// 🎨 2026-12-01：標籤「文字」用的顏色。黃、萊姆綠、螢光綠、淺藍這類淺色當文字放在白底
+// 或淺色底圖上幾乎看不到，這裡把它調深（同色系、只加黑），直到對白底的對比度 ≥ 4.5（WCAG AA）。
+// 只用在文字；線條、邊框、圓點仍用原本的顏色，所以一看就知道是同一個工法／工程。
+const _readableColorCache = {};
+function readableTextColor(color) {
+    if (!color) return color;
+    if (_readableColorCache[color]) return _readableColorCache[color];
+    let m = String(color).trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    let r, g, b;
+    if (m) {
+        let hex = m[1];
+        if (hex.length === 3) hex = hex.split('').map(ch => ch + ch).join('');
+        r = parseInt(hex.slice(0, 2), 16); g = parseInt(hex.slice(2, 4), 16); b = parseInt(hex.slice(4, 6), 16);
+    } else if ((m = String(color).match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i))) {
+        r = +m[1]; g = +m[2]; b = +m[3];
+    } else {
+        return color;   // hsl()、顏色名稱等：不處理，維持原樣
+    }
+    const lum = (R, G, B) => {
+        const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(R) + 0.7152 * f(G) + 0.0722 * f(B);
+    };
+    const contrastWithWhite = (R, G, B) => 1.05 / (lum(R, G, B) + 0.05);
+    let k = 1, R = r, G = g, B = b;
+    while (contrastWithWhite(R, G, B) < 4.5 && k > 0.05) {
+        k -= 0.05;
+        R = Math.round(r * k); G = Math.round(g * k); B = Math.round(b * k);
+    }
+    const out = (k === 1) ? color
+        : '#' + [R, G, B].map(v => v.toString(16).padStart(2, '0')).join('');
+    _readableColorCache[color] = out;
+    return out;
+}
+
 // 為每個組合分配顏色
 const methodKeyColorMap = {}; // {methodKey: color}
 let colorIndex = 0;

@@ -402,7 +402,7 @@ function drawBranchLabel(branch, branchIndex, smallSegs) {
                 className: 'segment-label zoom-detail-label',
                 html: `<div class="_lbl-collide" style="
                     background: transparent;
-                    color: ${labelColor};
+                    color: ${readableTextColor(labelColor)};
                     padding: 3px 6px;
                     border-radius: 3px;
                     font-size: 10px;
@@ -500,7 +500,7 @@ function drawNodeNameMarker(latlng, seg, branchIndex, smallIndex, color) {
             className: 'zoom-node-label',
             html: `<div style="position:relative;width:10px;height:10px;">
                 <div style="width:10px;height:10px;background:white;border:2px solid ${color};border-radius:50%;box-shadow:0 1px 3px rgba(0,0,0,0.3);cursor:move;"></div>
-                <div class="_lbl-collide" style="position:absolute;left:10px;top:-22px;white-space:nowrap;font-size:9px;font-weight:bold;color:${color};background:white;padding:2px 5px;border-radius:3px;border:1.5px solid ${color};box-shadow:0 1px 4px rgba(0,0,0,0.2);pointer-events:none;">${seg.nodeName}</div>
+                <div class="_lbl-collide" style="position:absolute;left:10px;top:-22px;white-space:nowrap;font-size:9px;font-weight:bold;color:${readableTextColor(color)};background:white;padding:2px 5px;border-radius:3px;border:1.5px solid ${color};box-shadow:0 1px 4px rgba(0,0,0,0.2);pointer-events:none;">${seg.nodeName}</div>
             </div>`,
             iconSize: [10, 10],
             iconAnchor: [5, 5]
