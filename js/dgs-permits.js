@@ -111,7 +111,8 @@ function updateDgsCount() {
 }
 
 // ---------- 繪製 ----------
-function dgsPopupHtml(c, loc) {
+// layer：使用者點的那個圖形（2026-12-01 加入：計算範圍內管線長度與預估經費）
+function dgsPopupHtml(c, loc, layer) {
     const active = dgsIsActive(c);
     const titleColor = dgsIsWater(c) ? DGS_COLOR : DGS_COLOR_OTHER;
     let h = '<div style="min-width:250px;max-width:320px;font-size:12px;">';
@@ -133,6 +134,11 @@ function dgsPopupHtml(c, loc) {
         h += '<div style="margin:3px 0;color:#666;"><b>挖掘尺寸：</b>' + loc.length + ' m × ' + loc.width + ' m</div>';
     }
     if (c.contact) h += '<div style="margin:3px 0;color:#666;"><b>聯絡：</b>' + dgsEsc(c.contact) + ' ' + dgsEsc(c.contactPhone) + '</div>';
+    // 範圍內管線長度＋預估可執行經費（只算點選的這一塊挖掘範圍；放在照片前面，不用捲動就看得到）
+    if (loc && loc.type === 'polygon' && loc.coords && loc.coords.length >= 3 &&
+        typeof permitPipeCalcPlaceholder === 'function') {
+        h += permitPipeCalcPlaceholder(loc.coords, layer);
+    }
     if (loc && loc.photo) {
         h += '<div style="margin-top:6px;"><a href="' + dgsEsc(loc.photo) + '" target="_blank">' +
             '<img src="' + dgsEsc(loc.photo) + '" style="width:100%;border-radius:4px;" loading="lazy"></a></div>';
@@ -164,7 +170,7 @@ function renderDgsPermits() {
 
         c.locations.forEach(loc => {
             // 點開才產生 popup 內容（理由同 roadwork.js）
-            const popup = () => dgsPopupHtml(c, loc);
+            const popup = (layer) => dgsPopupHtml(c, loc, layer);
 
             if (loc.type === 'polygon' && loc.coords.length >= 3) {
                 const poly = L.polygon(loc.coords, {
