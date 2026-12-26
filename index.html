@@ -430,7 +430,7 @@
     <div id="projectSelector" class="project-selector hidden">
         <h2>🗂️ 選擇施工計畫</h2>
         <div class="project-grid" id="projectGrid"></div>
-        <!-- 其他工具：獨立頁面。變更設計免登入；物調詳細表登入後才顯示（由 data.js 的 renderProjectGrid 控制） -->
+        <!-- 其他工具：獨立頁面，免登入即可使用 -->
         <div id="otherTools" style="margin-top:28px;padding-top:20px;border-top:1px solid #e0e0e0;">
             <h2 style="margin-bottom:0;">🧰 其他工具</h2>
             <div class="project-grid">
@@ -438,7 +438,7 @@
                     <div class="project-card-title">變更設計工具</div>
                     <div class="project-card-info">🛠️ 變更設計明細表與單價分析</div>
                 </a>
-                <a id="priceAdjustCard" class="project-card" href="price-adjust.html" target="_blank" rel="noopener" style="display:none;text-decoration:none;">
+                <a class="project-card" href="price-adjust.html" target="_blank" rel="noopener" style="display:block;text-decoration:none;">
                     <div class="project-card-title">物調詳細表</div>
                     <div class="project-card-info">📈 物價調整款試算與報表</div>
                 </a>
@@ -469,7 +469,7 @@
     <script defer src="js/utils.js?v=66ff43ed"></script>
     <script defer src="js/api.js?v=22406a88"></script>
     <script defer src="js/auth.js?v=5a68cb93"></script>
-    <script defer src="js/data.js?v=tools20261226b"></script>
+    <script defer src="js/data.js?v=tools20261226c"></script>
     <script defer src="js/map.js?v=lbl20261201"></script>
     <script defer src="js/map-features.js?v=lbl20261201"></script>
     <script defer src="js/batch.js?v=860ee8a3"></script>

@@ -224,10 +224,6 @@ function renderProjectGrid() {
         <div class="project-card-title">新增工程計畫</div>
     `;
     grid.appendChild(addCard);
-    
-    // 物調詳細表：登入後才顯示入口（變更設計工具免登入，一律顯示）
-    const priceAdjustCard = document.getElementById('priceAdjustCard');
-    if (priceAdjustCard) priceAdjustCard.style.display = currentUser ? 'block' : 'none';
 }
 
 function showProjectPipelines(projectName) {
