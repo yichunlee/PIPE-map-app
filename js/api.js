@@ -19,6 +19,18 @@ const WRITE_PREFIXES = ['save', 'update', 'delete', 'add', 'clear', 'upload', 's
 // 必須與 worker 的 ADMIN_READ_ACTIONS 一致。
 const AUTH_READ_ACTIONS = ['getUsers'];
 
+// 登入後才能看的內部資料（年度預算、會計核銷、契約金額、便利貼）。
+// 必須與 worker 的 LOGIN_READ_ACTIONS 一致。
+const LOGIN_READ_ACTIONS = ['getAccounting', 'getAccountingBudget', 'getContractAmount', 'getStickyNotes'];
+
+// 登入憑證是否已過期（Google 憑證約 1 小時）
+function isTokenExpired() {
+    try {
+        const p = parseJwt(userToken);
+        return !!(p && p.exp && p.exp < Math.floor(Date.now() / 1000));
+    } catch (e) { return false; }
+}
+
 function _isWriteAction(actionName) {
     if (!actionName) return false;
     const lower = actionName.toLowerCase();
@@ -27,12 +39,18 @@ function _isWriteAction(actionName) {
 
 // 需要附帶 userToken 的動作 = 寫入動作 + 需要權限的讀取動作
 function _needsToken(actionName) {
-    return _isWriteAction(actionName) || AUTH_READ_ACTIONS.indexOf(actionName) >= 0;
+    return _isWriteAction(actionName) || AUTH_READ_ACTIONS.indexOf(actionName) >= 0 ||
+        LOGIN_READ_ACTIONS.indexOf(actionName) >= 0;
 }
 
 async function apiCall(action, params, opts) {
     params = params || {};
     opts = opts || {};
+
+    // 訪客查看內部資料：直接回報需要登入，不送請求、也不跳「登入已過期」
+    if (!userToken && LOGIN_READ_ACTIONS.indexOf(action) >= 0) {
+        throw new Error('請先登入後才能查看');
+    }
 
     // --- 發送前先檢查 token 是否已過期（在組 URL/body 之前，避免帶入舊 token）---
     if (_needsToken(action) && userToken && typeof parseJwt === 'function') {

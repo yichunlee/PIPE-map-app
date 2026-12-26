@@ -345,7 +345,9 @@ if (typeof url === 'string' && url.includes(API_URL) && USER_TOKEN) {
     var am = url.match(/[?&]action=(\\w+)/);
     if (am) {
         var lower = am[1].toLowerCase();
-        var isW = WP.some(function(p) { return lower.indexOf(p) === 0; });
+        // 會計核銷、契約金額登入後才能看，讀取時也要帶 token
+        var isW = WP.some(function(p) { return lower.indexOf(p) === 0; }) ||
+            ['getAccounting', 'getContractAmount'].indexOf(am[1]) >= 0;
         if (isW && (!opts || !opts.body)) {
             // 寫入動作改走 POST body：token 與參數不再出現在 URL（不進 access log）
             var qIdx = url.indexOf('?');

@@ -948,6 +948,7 @@ window.showRightClickMenu = function(latlng, clientX, clientY) {
 
 window.startStickyNoteRect = function() {
     if (_stickyDrawing) return;
+    if (!currentUser) { showToast('便利貼需要登入後才能使用', 'warning'); return; }
     _stickyDrawing = true;
     _stickyStartLatLng = null;
     showToast('請在地圖上拖曳框選便利貼範圍', 'info', 4000);
@@ -1116,6 +1117,17 @@ async function loadStickyNotes() {
     clearStickyNotes();
     var stickyPipelineId = currentPipeline ? currentPipeline.id : (currentProject ? '__project__' + currentProject.name : null);
     if (!stickyPipelineId) return;
+    // 便利貼登入後才能看；訪客直接略過，不當成載入失敗
+    if (!userToken) { stickyNotes = []; return; }
+    // 自動載入時不主動跳出重新登入視窗，只提示一次
+    if (isTokenExpired()) {
+        stickyNotes = [];
+        if (!window._stickyExpiredShown) {
+            window._stickyExpiredShown = true;
+            showToast('登入已過期，重新登入後才會顯示便利貼', 'info', 5000);
+        }
+        return;
+    }
     try {
         var result = await apiCall('getStickyNotes', { pipelineId: stickyPipelineId });
         stickyNotes = result.notes || [];

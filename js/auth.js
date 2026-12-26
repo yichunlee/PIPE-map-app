@@ -363,6 +363,8 @@ function _applyNewToken(info) {
     initSilentRefresh(info.email);
 
     showToast('✅ 重新登入成功，正在重試操作…', 'success');
+    // 憑證過期期間便利貼不會載入，重新登入後補上
+    if (typeof loadStickyNotes === 'function' && (currentPipeline || currentProject)) loadStickyNotes();
     console.log('✅ Token 已更新，email:', info.email);
 }
 
