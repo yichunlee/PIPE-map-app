@@ -292,7 +292,7 @@ function displayPermitZones() {
         div.appendChild(editBtn);
         div.appendChild(delBtn);
         
-        polygon.bindPopup(div);
+        permitBindPopup(polygon, div);
         
         // 在多邊形中心加文字標籤
         const centerLat = points.reduce((s, p) => s + p[0], 0) / points.length;
@@ -310,6 +310,7 @@ function displayPermitZones() {
         permitZones.push(polygon);
         permitLabels.push(labelMarker);
     });
+    permitSendToBack();
     applyMarkerVisibility();
 }
 
@@ -412,6 +413,7 @@ function applyMarkerVisibility() {
         noteMarkers.forEach(m => map.addLayer(m));
         panelMarkers.forEach(m => map.addLayer(m));
         permitZones.forEach(z => map.addLayer(z));
+        permitSendToBack();
         permitLabels.forEach(l => map.addLayer(l));
         segmentLabels.forEach(l => map.addLayer(l.marker || l));
         if (btn) { btn.classList.remove('hidden-markers'); btn.textContent = '👁️'; btn.title = '隱藏所有標記（備註/配電盤/挖掘範圍/段落標籤）'; }

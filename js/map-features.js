@@ -255,6 +255,7 @@ function showSmallSegmentPopup(latlng, segment, smallIndex, smallStart, smallEnd
             <button class="popup-button" style="background:#ff9800;margin-top:4px;" onclick="editSmallSegmentInfo(&quot;${segment.segmentNumber}&quot;, ${smallIndex}, &quot;${smallDiameter}&quot;, &quot;${smallPipeType}&quot;, &quot;${smallMethod}&quot;)">
                 ✏️ 編輯管線資料
             </button>
+            ${permitButtonHtml(latlng)}
         `)
         .openOn(map);
 }

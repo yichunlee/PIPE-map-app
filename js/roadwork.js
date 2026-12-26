@@ -251,7 +251,7 @@ function displayRoadworkMarkers() {
                     fillOpacity: st === 'ended' ? 0.18 : 0.4,
                     dashArray: st === 'pending' ? '5,4' : null,   // 未核發用虛線再加強辨識
                 });
-                poly.bindPopup(popup);
+                permitBindPopup(poly, popup);
                 roadworkPolyLayer.addLayer(poly);
 
                 const marker = L.circleMarker(ar.coords[0], {
@@ -259,6 +259,7 @@ function displayRoadworkMarkers() {
                     opacity: 1, fillOpacity: st === 'ended' ? 0.5 : 0.95,
                 });
                 marker.bindPopup(popup);
+                poly._permitDot = marker;
                 roadworkPointLayer.addLayer(marker);
             }
         });
@@ -279,6 +280,7 @@ function applyRoadworkZoomLevel() {
         if (map.hasLayer(roadworkPolyLayer)) map.removeLayer(roadworkPolyLayer);
         if (!map.hasLayer(roadworkPointLayer)) map.addLayer(roadworkPointLayer);
     }
+    permitSendToBack();
 }
 
 function clearRoadworkMarkers() {

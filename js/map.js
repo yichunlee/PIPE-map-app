@@ -481,6 +481,7 @@ const popup = L.popup()
             onclick="openPhotoPanel('${currentPipeline.id}', 'B${branchIndex}', ${smallIndex}); map.closePopup();">
             📷 施工照片
         </button>
+        ${permitButtonHtml(e.latlng)}
     `)
     .openOn(map);
 };
@@ -914,11 +915,13 @@ function drawValveCross(coords, trackingKey) {
     const pt1 = [mid[0] + perpLat * armLen, mid[1] + perpLng * armLen];
     const pt2 = [mid[0] - perpLat * armLen, mid[1] - perpLng * armLen];
     const vLine = L.polyline([pt1, pt2], {
-        color: '#e53935', weight: 4, opacity: 1, lineCap: 'round'
+        color: '#e53935', weight: 4, opacity: 1, lineCap: 'round',
+        interactive: false   // 不攔截點擊，制水閥所在的小段才點得到
     }).addTo(map);
     // 中點標記
     const dot = L.circleMarker(mid, {
-        radius: 5, color: '#e53935', fillColor: '#e53935', fillOpacity: 1, weight: 2
+        radius: 5, color: '#e53935', fillColor: '#e53935', fillOpacity: 1, weight: 2,
+        interactive: false
     }).addTo(map);
     // 移除舊的
     if (valveCrossLayers[trackingKey]) {

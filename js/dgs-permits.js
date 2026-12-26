@@ -172,13 +172,14 @@ function renderDgsPermits() {
             // 點開才產生 popup 內容（理由同 roadwork.js）
             const popup = (layer) => dgsPopupHtml(c, loc, layer);
 
+            let poly = null;
             if (loc.type === 'polygon' && loc.coords.length >= 3) {
-                const poly = L.polygon(loc.coords, {
+                poly = L.polygon(loc.coords, {
                     color: color, weight: 2, fillColor: color,
                     fillOpacity: active ? 0.45 : 0.2,
                     dashArray: active ? null : '4,3',
                 });
-                poly.bindPopup(popup);
+                permitBindPopup(poly, popup);
                 dgsPolyLayer.addLayer(poly);
             }
             if (loc.center) {
@@ -187,6 +188,7 @@ function renderDgsPermits() {
                     opacity: 1, fillOpacity: active ? 0.9 : 0.5,
                 });
                 marker.bindPopup(popup);
+                if (poly) poly._permitDot = marker;
                 dgsPointLayer.addLayer(marker);
             }
         });
@@ -207,6 +209,7 @@ function applyDgsZoomLevel() {
         if (map.hasLayer(dgsPolyLayer)) map.removeLayer(dgsPolyLayer);
         if (!map.hasLayer(dgsPointLayer)) map.addLayer(dgsPointLayer);
     }
+    permitSendToBack();
 }
 
 function clearDgsLayers() {
