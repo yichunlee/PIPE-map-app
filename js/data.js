@@ -228,6 +228,10 @@ function renderProjectGrid() {
         <div class="project-card-title">新增工程計畫</div>
     `;
     grid.appendChild(addCard);
+    
+    // 其他工具：登入後才顯示
+    const otherTools = document.getElementById('otherTools');
+    if (otherTools) otherTools.style.display = currentUser ? '' : 'none';
 }
 
 function showProjectPipelines(projectName) {
