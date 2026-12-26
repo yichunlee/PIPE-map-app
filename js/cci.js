@@ -213,10 +213,15 @@ async function runCciFetchAll() {
         const r1 = await apiCall('fetchCci', { from: 0, to: 40 }, { silent: true });
         if (btn) btn.textContent = '⏳ 抓取中…(40/80)';
         const r2 = await apiCall('fetchCci', { from: 40, to: 80 }, { silent: true });
-        const ok = (r1.ok || 0) + (r2.ok || 0);
-        const fail = (r1.fail || 0) + (r2.fail || 0);
-        showToast('抓取完成：成功 ' + ok + ' 組' + (fail ? '、失敗 ' + fail + ' 組' : ''),
-            fail ? 'info' : 'success');
+        // 總指數是另一個來源，要單獨抓（原本漏掉，導致總指數停在舊月份）
+        if (btn) btn.textContent = '⏳ 抓取總指數…';
+        let totalErr = '';
+        try { await apiCall('fetchCciTotal', {}, { silent: true }); }
+        catch (e) { totalErr = e.message || '未知原因'; }
+        const ok = (r1.ok || 0) + (r2.ok || 0) + (totalErr ? 0 : 1);
+        const fail = (r1.fail || 0) + (r2.fail || 0) + (totalErr ? 1 : 0);
+        showToast('抓取完成：成功 ' + ok + ' 組' + (fail ? '、失敗 ' + fail + ' 組' : '') +
+            (totalErr ? '（總指數：' + totalErr + '）' : ''), fail ? 'info' : 'success');
         await loadCciList();
     } catch (e) {
         showToast('抓取失敗：' + e.message, 'error');

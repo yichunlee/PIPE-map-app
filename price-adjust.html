@@ -83,6 +83,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-w
 @media print{header,.tools,nav{display:none}body{display:block;overflow:visible;height:auto}#rep{overflow:visible;padding:0}#rep tr.cls td,#rep tr.st td,#rep thead th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 #bt{display:inline-flex;flex-wrap:wrap;gap:3px 5px;align-items:center;font-size:13px}
 #bt.hidden{display:none}
+.btnalt{display:inline-flex;align-items:center;min-height:30px;padding:0 10px;border-radius:4px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
 .btnlike{display:inline-flex;align-items:center;min-height:30px;padding:0 12px;border-radius:4px;background:var(--green);color:#fff;cursor:pointer;font-weight:600}
 #it{display:inline-flex;gap:6px;align-items:center}#it.hidden{display:none}
 #rep table.ixt{width:max-content;border-collapse:separate}
@@ -131,7 +132,7 @@ nav #bbig{border-left:1px solid var(--line);border-right:0;color:var(--green);fo
   <span id="pt"><button id="baddp">新增一期</button><button id="bdelp">刪除此期</button></span>
   <span id="rt" class="hidden"><label for="rper">選擇期數</label> <select id="rper"></select> <button id="rcopy">複製本表</button> <button id="rprint">列印</button></span>
   <span id="bt" class="hidden"></span>
-  <span id="it" class="hidden"><label class="btnlike" for="fidx">匯入物價指數 Excel</label><input type="file" id="fidx" accept=".xlsx,.xls,.xlsm" class="hidden"> <button id="iclr">清除自行更新的指數</button></span>
+  <span id="it" class="hidden"><button id="icloud" class="btnlike">重新讀取雲端指數</button> <label class="btnalt" for="fidx">匯入物價指數 Excel</label><input type="file" id="fidx" accept=".xlsx,.xls,.xlsm" class="hidden"> <button id="iclr">清除自行更新的指數</button></span>
   <span class="msg" id="msg"></span>
 </div>
 <div id="rep" class="hidden"></div>
@@ -619,11 +620,59 @@ $('rprint').addEventListener('click', () => { if (window.self !== window.top) { 
 const IKEY = 'wutiao.index.v1';
 const IDX = {}; let IUSER = { months: {}, series: [] }; let ISER = [];
 try { const u = JSON.parse(localStorage.getItem(IKEY) || 'null'); if (u && u.months) IUSER = u; } catch (e) {}
+// 雲端指數：主系統抓主計總處資料存進資料庫，這裡直接讀合併結果。
+// 優先順序：自行更新 ＞ 雲端 ＞ 內建；雲端空白的格子不會蓋掉內建值。
+const CLOUD_API = 'https://pipe-map-worker.cyclura-rhino.workers.dev';
+const CKEY = 'wutiao.cloud.v1';
+let CIDX = null, cloudState = 'loading';
+try { const c = JSON.parse(localStorage.getItem(CKEY) || 'null'); if (c && c.months && Array.isArray(c.series)) CIDX = c; } catch (e) {}
+function parseCloudCsv(csv) {
+  const L = String(csv || '').replace(/^\ufeff/, '').split(/\r?\n/).filter(Boolean).map(l => l.split(',').map(x => x.trim()));
+  if (!L.length || L[0][0] !== '年/月' || L[0].length < 2) throw new Error('雲端資料格式不符');
+  const series = L[0].slice(1), months = {};
+  L.slice(1).forEach(r => {
+    const m = normMonth(r[0]); if (!m) return;
+    const o = {}; series.forEach((n, j) => { const v = r[j + 1]; if (v != null && v !== '' && isFinite(+v) && +v > 0) o[n] = +v; });
+    if (Object.keys(o).length) months[m] = o;
+  });
+  if (!Object.keys(months).length) throw new Error('雲端沒有指數資料');
+  return { series, months };
+}
+async function cloudGet(action) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 20000);
+  try {
+    const r = await fetch(`${CLOUD_API}/?action=${action}`, { signal: ac.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json(); if (!j.success) throw new Error(j.error || '讀取失敗');
+    return j;
+  } finally { clearTimeout(t); }
+}
+async function loadCloud(manual) {
+  cloudState = 'loading'; $('icloud').disabled = true;
+  if (manual) msg('正在讀取雲端指數…');
+  let err = null;
+  const before = JSON.stringify(IDX);
+  try {
+    const [d, l] = await Promise.all([cloudGet('exportCciMerged'), cloudGet('listCci').catch(() => null)]);
+    const c = parseCloudCsv(d.csv);
+    c.fetched = ((l && l.items) || []).filter(x => x.code !== 'CCI_TOTAL' && !x.error).map(x => x.fetched_at || '').sort().pop() || '';
+    CIDX = c; cloudState = 'ok';
+    try { localStorage.setItem(CKEY, JSON.stringify(c)); } catch (e) {}
+    buildIDX();
+  } catch (e) { err = e; cloudState = 'fail'; }
+  $('icloud').disabled = false;
+  if (P && !edit && !document.activeElement?.matches('input,select,textarea')) {
+    if (sheet === 'ix') renderIX();
+    else if (JSON.stringify(IDX) !== before) { if (sheet[0] === 'r') render(); else if (sheet === 'd01') drawBt(true); }
+  }
+  if (manual) { const ms = imonths(); msg(err ? `讀不到雲端指數（${err.name === 'AbortError' ? '連線逾時' : err.message}），暫用${CIDX ? '上次讀取的' : '內建'}指數。` : `已讀取雲端指數，最新月份 ${ms[ms.length - 1]}。`, !!err); }
+}
 function buildIDX() {
   for (const k in IDX) delete IDX[k];
   (window.INDEX?.months || []).forEach((m, i) => { IDX[m] = {}; window.INDEX.series.forEach((n, j) => { const v = window.INDEX.data[i][j]; if (v != null) IDX[m][n] = v; }); });
+  if (CIDX) for (const m in CIDX.months) IDX[m] = Object.assign(IDX[m] || {}, CIDX.months[m]);
   for (const m in IUSER.months) IDX[m] = Object.assign(IDX[m] || {}, IUSER.months[m]);
-  ISER = (IUSER.series && IUSER.series.length ? IUSER.series : []).concat((window.INDEX?.series || [])).filter((x, i, a) => a.indexOf(x) === i);
+  ISER = (IUSER.series && IUSER.series.length ? IUSER.series : []).concat(CIDX ? CIDX.series : [], (window.INDEX?.series || [])).filter((x, i, a) => a.indexOf(x) === i);
 }
 buildIDX();
 const imonths = () => Object.keys(IDX).sort((a, b) => ym(a) - ym(b));
@@ -656,8 +705,13 @@ function ixMsg(r, src) {
 function renderIX() {
   const ms = imonths().slice().reverse();
   const f2 = v => v == null ? '' : Number(v).toFixed(2);
-  let h = `<div class="pg" style="max-width:none"><h2 style="text-align:left">物價指數</h2><p class="pj">每月更新方式（擇一）：①按上方「匯入物價指數 Excel」選擇你每月更新的檔案；②在 Excel 選取整張表（含第一列「年/月」表頭）按 Ctrl+C，回到這頁按 Ctrl+V。也可以只複製新月份那幾列貼上，欄位順序要和下表相同。相同月份會覆蓋，綠底為自行更新的月份。所有計算表會自動改用最新指數。</p>`;
-  h += `<p class="fx">目前 ${ms.length} 個月份（${ms[ms.length - 1]}～${ms[0]}），${ISER.length} 個指數。指數只存在這台電腦的瀏覽器；匯出 JSON 時會一併帶走。</p>`;
+  let h = `<div class="pg" style="max-width:none"><h2 style="text-align:left">物價指數</h2><p class="pj">指數會自動從主系統的雲端資料庫讀取（來源：行政院主計總處），開啟本頁就是資料庫裡最新的，不必每月匯入。需要自己補資料時，仍可按「匯入物價指數 Excel」，或從 Excel 複製（含「年/月」表頭）後在這頁按 Ctrl+V；自行更新的月份以綠底標示，並優先於雲端。</p>`;
+  const last = {}; ms.forEach(m => ISER.forEach(n => { if (!last[n] && IDX[m][n] != null) last[n] = m; }));
+  const late = ISER.filter(n => last[n] !== ms[0]);
+  const day = CIDX && CIDX.fetched ? new Date(CIDX.fetched).toLocaleDateString('zh-TW') : '';
+  h += `<p class="${cloudState === 'fail' ? 'neg' : 'fx'}">${cloudState === 'ok' ? `✓ 已連接雲端資料庫${day ? `，主系統最後抓取：${day}` : ''}` : cloudState === 'loading' ? '正在讀取雲端資料庫…' : `讀不到雲端資料庫，暫用${CIDX ? `上次讀取的指數${day ? `（${day} 抓取）` : ''}` : '內建指數'}。`}${Object.keys(IUSER.months).length ? `　自行更新 ${Object.keys(IUSER.months).length} 個月，優先於雲端；要全部改用雲端請按「清除自行更新的指數」。` : ''}</p>`;
+  if (late.length) h += `<p class="neg">以下指數還沒有 ${ms[0]} 的資料：${late.slice(0, 5).map(n => `${esc(n)}（只到 ${last[n] || '無'}）`).join('、')}${late.length > 5 ? ` 等 ${late.length} 個` : ''}。</p>`;
+  h += `<p class="fx">目前 ${ms.length} 個月份（${ms[ms.length - 1]}～${ms[0]}），${ISER.length} 個指數。自行更新的指數只存在這台電腦的瀏覽器，匯出 JSON 時會一併帶走。</p>`;
   h += `<div class="ixwrap"><table class="ixt"><thead><tr><th>年/月</th>${ISER.map(n => `<th title="${esc(n)}">${esc(n)}</th>`).join('')}</tr></thead><tbody>` +
     ms.map(m => `<tr class="${IUSER.months[m] ? 'u' : ''}"><td>${esc(m)}</td>${ISER.map(n => `<td class="n">${f2(IDX[m][n])}</td>`).join('')}</tr>`).join('') + '</tbody></table></div></div>';
   $('rep').innerHTML = h;
@@ -692,7 +746,8 @@ $('fidx').addEventListener('change', async e => {
     ixMsg(mergeIndexRows(rows), `已匯入「${f.name}」`); render();
   } catch (err) { msg('無法讀取：' + err.message + '。也可以改用複製貼上的方式。', true); }
 });
-$('iclr').addEventListener('click', () => { IUSER = { months: {}, series: [] }; saveIdx(); buildIDX(); render(); msg('已清除自行更新的指數，改用內建指數。'); });
+$('iclr').addEventListener('click', () => { IUSER = { months: {}, series: [] }; saveIdx(); buildIDX(); render(); msg(`已清除自行更新的指數，改用${CIDX ? '雲端' : '內建'}指數。`); });
+$('icloud').addEventListener('click', () => loadCloud(true));
 const ym = m => { const [a, b] = String(m).split('/'); return (+a) * 100 + (+b); };
 const R = (x, n) => { const p = 10 ** n, v = Math.round(parseFloat((Math.abs(x) * p).toPrecision(15))) / p; return x < 0 ? -v : v; };
 const thr = (r, t) => (r >= t ? r - t : r <= -t ? r + t : 0);
@@ -1199,7 +1254,7 @@ $('bxls').addEventListener('click', () => {
 
 function doUndo() { const u = undo.pop(); if (!u) return; P = fix(JSON.parse(u.s)); save(); render(); msg(`已復原：${u.desc}`); }
 $('bundo').addEventListener('click', doUndo);
-document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; if (edit) edit.blur(); sheet = b.dataset.s; sel = null; wrap.scrollTo(0, 0); render(); msg(sheet === 'd02' ? '灰色欄由 01詳細表自動帶入；請填寫或貼上右側 9 個權重欄。' : sheet[0] === 'r' ? '此表依 01 數量與 02 權重自動計算，請在上方選擇期數。' : sheet === 'ix' ? '在這頁按 Ctrl+V 可貼上從 Excel 複製的指數。' : ''); });
+document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; if (edit) edit.blur(); sheet = b.dataset.s; sel = null; wrap.scrollTo(0, 0); render(); msg(sheet === 'd02' ? '灰色欄由 01詳細表自動帶入；請填寫或貼上右側 9 個權重欄。' : sheet[0] === 'r' ? '此表依 01 數量與 02 權重自動計算，請在上方選擇期數。' : sheet === 'ix' ? '指數自動讀取自雲端資料庫。' : ''); });
 $('baddr').addEventListener('click', () => {
   snap('插入列');
   const at = sel ? Math.min(P.items.length, Math.max(sel.r0, sel.r1) + 1) : P.items.length;
@@ -1297,6 +1352,7 @@ function start(d) {
 }
 const h = window.claude?.hot;
 if (h?.ready) h.ready(start); else start(h?.data);
+loadCloud();
 }
 </script>
 </body>
