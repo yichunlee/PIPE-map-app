@@ -1246,12 +1246,9 @@ async function loadGanttItemsForLabels() {
         ganttItemsCache = result.items || [];
         console.log('載入甘特圖項目用於日期標註:', ganttItemsCache.length, '個項目');
         
-        // 監聽地圖縮放事件，自動調整標籤顯示
-        map.on('zoomend', function() {
-            if (dateLabelsVisible) {
-                showDateLabels();
-            }
-        });
+        // 監聽地圖縮放事件，自動調整標籤顯示（先移除舊的，避免每開一次工程就多掛一個）
+        map.off('zoomend', _refreshDateLabels);
+        map.on('zoomend', _refreshDateLabels);
     } catch (error) {
         reportLoadFail('ganttLabels', error, '甘特圖項目', { batch: true });
         ganttItemsCache = [];
@@ -1272,7 +1269,80 @@ window.toggleDateLabels = function() {
     }
 };
 
-// 顯示日期標註（改良版：浮水印 + 箭頭線 + 智能密度控制）
+function _refreshDateLabels() {
+    if (dateLabelsVisible) showDateLabels();
+}
+
+// ── 地圖甘特圖外框設定 ──
+const GANTT_FRAME_METERS = 30;        // 外框離管線左右各幾公尺
+const GANTT_FRAME_MIN_PX = 12;        // 地圖縮小時外框離管線的最小像素（否則 30m 會縮到貼在管線上）
+const GANTT_FRAME_COLOR = '#F2FF00';  // 螢光黃
+
+// 沿管線兩側各外擴 d 公尺，回傳外框座標 [[lat,lng],...]；兩端平切在施工段的起訖點
+function _ganttFrameOutline(coords, d) {
+    const rad = Math.PI / 180, R = 6371000;
+    const lat0 = coords[0][0], lng0 = coords[0][1], k = Math.cos(lat0 * rad);
+    const pts = [];
+    coords.forEach(c => {
+        const p = [(c[1] - lng0) * rad * R * k, (c[0] - lat0) * rad * R];
+        const q = pts[pts.length - 1];
+        if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.05) pts.push(p);
+    });
+    if (pts.length < 2) return null;
+
+    const segs = [];
+    let total = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+        const dx = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1], len = Math.hypot(dx, dy);
+        segs.push({ a: pts[i], ux: dx / len, uy: dy / len, len });
+        total += len;
+    }
+    const step = Math.max(3, total / 400);
+    const distToLine = (x, y) => {
+        let best = Infinity;
+        for (const s of segs) {
+            const t = Math.max(0, Math.min(s.len, (x - s.a[0]) * s.ux + (y - s.a[1]) * s.uy));
+            const e = Math.hypot(x - s.a[0] - s.ux * t, y - s.a[1] - s.uy * t);
+            if (e < best) best = e;
+        }
+        return best;
+    };
+    const side = (sgn) => {
+        const out = [];
+        segs.forEach((s, i) => {
+            const nx = -s.uy * sgn, ny = s.ux * sgn;
+            const n = Math.max(1, Math.ceil(s.len / step));
+            for (let j = 0; j <= n; j++) {
+                const t = s.len * j / n;
+                out.push([s.a[0] + s.ux * t + nx * d, s.a[1] + s.uy * t + ny * d]);
+            }
+            // 轉彎外側補圓弧
+            const nxt = segs[i + 1];
+            if (nxt) {
+                const turn = Math.atan2(s.ux * nxt.uy - s.uy * nxt.ux, s.ux * nxt.ux + s.uy * nxt.uy);
+                if (turn * sgn < 0) {
+                    const a0 = Math.atan2(ny, nx), m = Math.ceil(Math.abs(turn) / 0.2);
+                    for (let j = 1; j < m; j++) {
+                        const a = a0 + turn * j / m;
+                        out.push([nxt.a[0] + Math.cos(a) * d, nxt.a[1] + Math.sin(a) * d]);
+                    }
+                }
+            }
+        });
+        // 轉彎內側的線會互相交叉，把離管線不足 d 的點去掉
+        const kept = out.filter(p => distToLine(p[0], p[1]) > d * 0.985);
+        return kept.length >= 2 ? kept : [out[0], out[out.length - 1]];
+    };
+    return side(1).concat(side(-1).reverse())
+        .map(p => [lat0 + p[1] / R / rad, lng0 + p[0] / R / k / rad]);
+}
+
+// 民國日期（116/02/15）
+function _rocDate(date) {
+    return (date.getFullYear() - 1911) + '/' + String(date.getMonth() + 1).padStart(2, '0') + '/' + String(date.getDate()).padStart(2, '0');
+}
+
+// 顯示甘特圖標註：施工段用螢光黃粗虛線框住，說明文字放在框外
 function showDateLabels() {
     if (!currentPipeline || ganttItemsCache.length === 0) {
         console.log('無甘特圖項目可顯示');
@@ -1281,11 +1351,9 @@ function showDateLabels() {
     
     clearDateLabels();
     
-    // 取得當前縮放等級，決定顯示密度
     const zoom = map.getZoom();
-    const showAllLabels = zoom >= 15; // 縮放等級 >= 15 時顯示所有標籤
-    
-    let visibleCount = 0;
+    const showAllLabels = zoom >= 15; // 縮放等級 >= 15 時顯示所有標籤，更小時擠不下的就不顯示
+    const jobs = [];                  // 先收集所有施工段，再一起畫框、排文字
     
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -1295,9 +1363,6 @@ function showDateLabels() {
 const itemEnd = new Date(item.endDate);
 if (itemEnd < today) return; // 已完全結束的才不顯示
 
-        // 智能密度控制：低縮放時只顯示部分標籤
-        if (!showAllLabels && index % 2 === 1) return; // 縮放小時跳過一半標籤
-        
         const label = item.label || '';
 // 優先用新欄位，fallback 用 label 解析
 let segmentNumber, fromSmall, toSmall;
@@ -1368,175 +1433,143 @@ if (branchSegs.length > 0) {
     endDistance = segment.startDistance + Math.min((validTo + 1) * 10, segmentLength);
 }
         
-        // 🔧 取得管線座標(支援MULTILINESTRING)
+        // 取得這一段管線的座標（支援 MULTILINESTRING）
         const isMULTI = currentPipeline.linestring.trim().toUpperCase().startsWith('MULTILINESTRING');
-        let startCoord, endCoord, labelCoord;
-        
+        let lineCoords;
         if (isMULTI) {
-            // MULTILINESTRING: 從 branchIndex 獲取分支座標
-            const branchData = parseLineStringWithBranches(currentPipeline.linestring);
-            const branchIndexNum = parseInt(segmentNumber.replace('B', '')) || 0;
-            const branch = branchData.branches[branchIndexNum];
-            
-            if (branch) {
-                startCoord = getCoordAtDistanceFromBranch(branch.coords, startDistance);
-                endCoord = getCoordAtDistanceFromBranch(branch.coords, endDistance);
-                const middleDistance = (startDistance + endDistance) / 2;
-                labelCoord = getCoordAtDistanceFromBranch(branch.coords, middleDistance);
-            }
+            const branch = parseLineStringWithBranches(currentPipeline.linestring)
+                .branches[parseInt(String(segmentNumber).replace('B', '')) || 0];
+            lineCoords = branch && branch.coords;
         } else {
-            // 單一LINESTRING: 使用原有邏輯
-            const coords = parseLineString(currentPipeline.linestring);
-            startCoord = getCoordAtDistance(coords, startDistance);
-            endCoord = getCoordAtDistance(coords, endDistance);
-            const middleDistance = (startDistance + endDistance) / 2;
-            labelCoord = getCoordAtDistance(coords, middleDistance);
+            lineCoords = parseLineString(currentPipeline.linestring);
         }
-        
-        if (!startCoord || !endCoord || !labelCoord) return;
-        
-        // ========== 智能偏移：根據管線方向判斷 ==========
-        // 計算管線方向（起點到終點的角度）
-        const deltaLat = endCoord[0] - startCoord[0];
-        const deltaLng = endCoord[1] - startCoord[1];
-        const angle = Math.atan2(deltaLat, deltaLng) * (180 / Math.PI);
-        
-        // 判斷管線主要方向
-        let offsetPixelsX = 0;
-        let offsetPixelsY = -50; // 預設向上偏移
-        
-        // 東西向管線（-45° ~ 45° 或 135° ~ -135°）
-        if ((angle >= -45 && angle <= 45) || (angle >= 135 || angle <= -135)) {
-            offsetPixelsX = 0;
-            offsetPixelsY = -80; // 東西向：標籤在上方，增加到80px
-        }
-        // 南北向管線（45° ~ 135° 或 -45° ~ -135°）
-        else {
-            // 判斷要放左邊還是右邊（避免被其他管線遮擋）
-            if (angle >= 45 && angle <= 135) {
-                offsetPixelsX = -120; // 東北-西南走向：標籤在左側，增加到120px
-            } else {
-                offsetPixelsX = 120;  // 西北-東南走向：標籤在右側，增加到120px
-            }
-            offsetPixelsY = 0;
-        }
-        
-        const point = map.latLngToContainerPoint(labelCoord);
-        const offsetPoint = L.point(point.x + offsetPixelsX, point.y + offsetPixelsY);
-        const offsetLatLng = map.containerPointToLatLng(offsetPoint);
-        
-        // 計算日期資訊
+        if (!lineCoords || lineCoords.length < 2) return;
+        const coords = getSegmentCoordsFromBranch(lineCoords, startDistance, endDistance);
+        if (coords.length < 2) return;
+
         const startDate = new Date(item.startDate);
         const endDate = new Date(item.endDate);
         const days = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24));
-        
-        // 計算管線長度
         const pipelineLength = Math.round(endDistance - startDistance);
-        
-        // 取得施工方式
-const firstSeg = branchSegs.length > 0 ? branchSegs.find(s => s.smallIndex === fromSmall) || branchSegs[0] : null;
-const lastSeg  = branchSegs.length > 0 ? branchSegs.find(s => s.smallIndex === toSmall)   || branchSegs[branchSegs.length-1] : null;
-const method = firstSeg?.method || '';
-const diameter = firstSeg?.diameter || '';
-const pipeType = firstSeg?.pipeType || '';
-const methodStr = [diameter, pipeType, method].filter(Boolean).join(' ');
 
-// 找起終點節點名稱
-const fromNodeSeg = branchSegs.find(s => s.smallIndex === fromSmall);
-const toNodeSeg = branchSegs.find(s => s.smallIndex === toSmall);
-const fromNodeName = fromNodeSeg?.nodeName || `#${fromSmall + 1}`;
-const toNodeName = toNodeSeg?.nodeName || `#${toSmall + 1}`;
-const rangeStr = `${fromNodeName}至${toNodeName}`;
-        
-        const dateStr = `${formatDate(startDate)} ~ ${formatDate(endDate)}`;
-        
-        // 判斷時間狀態
-        const now = new Date();
-        const isPast = endDate < now;      // 已過期
-        const isCurrent = startDate <= now && endDate >= now;  // 進行中
-        const isFuture = startDate > now;  // 未來
-        
-        // 根據狀態設定背景色（10% 透明度）
-        let bgColor = 'rgba(255, 255, 255, 0.1)';  // 預設：無色（10%透明白色）
-        if (isPast) {
-            bgColor = 'rgba(255, 255, 255, 0.1)';  // 已過期：無色
-        } else if (isCurrent) {
-            bgColor = 'rgba(255, 0, 0, 0.1)';      // 進行中：紅色 10%
-        } else if (isFuture) {
-            bgColor = 'rgba(255, 255, 0, 0.1)';    // 未來：黃色 10%
-        }
-        
-        // 建立簡化單行標籤，備註用粗體顯示在最前面
-        const notesPrefix = item.notes ? `<strong>${item.notes}</strong> ` : '';
-        const labelHtml = `
-            <div style="
-                background: ${bgColor};
-                border: 2px solid #999999;
-                border-radius: 5px;
-                padding: 4px 10px;
-                font-size: 10px;
-                font-weight: bold;
-                color: #00695C;
-                white-space: nowrap;
-                box-shadow: 0 2px 6px rgba(0,0,0,0.25);
-                pointer-events: none;
-                text-shadow: 0 0 4px white, 0 0 4px white;
-            ">
-                ${notesPrefix}${rangeStr} (${pipelineLength}m ${methodStr}) ${dateStr} (${days}天)
-            </div>
-        `;
-        
-        const marker = L.marker(offsetLatLng, {
-            icon: L.divIcon({
-                className: 'schedule-label-icon',
-                html: labelHtml,
-                iconSize: null,
-                iconAnchor: [50, 10]
-            }),
-            zIndexOffset: 1000
+        const fromSeg = branchSegs.find(s => s.smallIndex === fromSmall);
+        const toSeg = branchSegs.find(s => s.smallIndex === toSmall);
+        const spec = fromSeg || branchSegs[0] || {};
+        const specStr = [spec.diameter, spec.pipeType, spec.method].filter(Boolean).join(' ');
+        const fromName = (fromSeg && fromSeg.nodeName) || `#${fromSmall + 1}`;
+        const toName = (toSeg && toSeg.nodeName) || `#${toSmall + 1}`;
+        const working = startDate <= new Date();   // 已完工的前面已略過
+
+        jobs.push({
+            coords,
+            html: `<div style="display:inline-block;background:#fff;border:1px solid #555;border-left:5px solid ${working ? '#e53935' : '#1976d2'};border-radius:5px;padding:4px 9px;font-size:12px;line-height:1.45;color:#222;white-space:nowrap;box-shadow:0 1px 5px rgba(0,0,0,0.3);">` +
+                (item.notes ? `<div style="font-weight:bold;color:#b71c1c;">${escapeHtml(item.notes)}</div>` : '') +
+                `<div style="font-weight:bold;font-size:13px;">${escapeHtml(fromName)}～${escapeHtml(toName)}</div>` +
+                `<div><b style="color:${working ? '#e53935' : '#1976d2'};">${working ? '施工中' : '預定施工'}</b> ${_rocDate(startDate)}～${_rocDate(endDate)}（${days}天）</div>` +
+                `<div style="font-size:11px;color:#666;">${pipelineLength}m${specStr ? '　' + escapeHtml(specStr) : ''}</div></div>`
         });
-        
-        marker.addTo(map);
-        dateLabels.push(marker);
-        
-        // ========== 繪製箭頭線（改為灰色） ==========
-        // 直接從管線起點/終點連到標籤位置，不計算交叉點
-        const arrowStart = L.polyline([startCoord, offsetLatLng], {
-            color: '#999999',      // 灰色
-            weight: 2,
-            opacity: 0.6,
-            dashArray: '5, 5'
-        }).addTo(map);
-        
-        const arrowEnd = L.polyline([endCoord, offsetLatLng], {
-            color: '#999999',      // 灰色
-            weight: 2,
-            opacity: 0.6,
-            dashArray: '5, 5'
-        }).addTo(map);
-        
-        // 在起點和終點加上灰色圓點標記
-        const startMarker = L.circleMarker(startCoord, {
-            radius: 5,
-            color: '#999999',      // 灰色邊框
-            fillColor: '#CCCCCC',  // 淺灰色填充
-            fillOpacity: 0.8,
-            weight: 2
-        }).addTo(map);
-        
-        const endMarker = L.circleMarker(endCoord, {
-            radius: 5,
-            color: '#999999',      // 灰色邊框
-            fillColor: '#CCCCCC',  // 淺灰色填充
-            fillOpacity: 0.8,
-            weight: 2
-        }).addTo(map);
-        
-        dateLabelArrows.push(arrowStart, arrowEnd, startMarker, endMarker);
-        visibleCount++;
     });
-    
-    console.log(`顯示了 ${visibleCount} 個日期標註 (縮放等級: ${zoom})`);
+    if (!jobs.length) return;
+
+    // ========== 畫外框 ==========
+    // 用獨立的 SVG 圖層：蓋在管線上方但不攔截點擊
+    if (!map.getPane('ganttFramePane')) {
+        const pane = map.createPane('ganttFramePane');
+        pane.style.zIndex = 410;
+        pane.style.pointerEvents = 'none';
+    }
+    if (!window._ganttFrameRenderer || window._ganttFrameRenderer._ganttMap !== map) {
+        window._ganttFrameRenderer = L.svg({ pane: 'ganttFramePane', padding: 0.5 });
+        window._ganttFrameRenderer._ganttMap = map;
+    }
+    const base = { pane: 'ganttFramePane', renderer: window._ganttFrameRenderer, interactive: false, fill: false, lineCap: 'butt' };
+    const center = map.getCenter();
+    const metersPerPx = 156543.03392 * Math.cos(center.lat * Math.PI / 180) / Math.pow(2, zoom);
+    const offset = Math.max(GANTT_FRAME_METERS, GANTT_FRAME_MIN_PX * metersPerPx);
+    const w = zoom >= 16 ? 5 : 4;
+    const add = layer => { layer.addTo(map); dateLabelArrows.push(layer); return layer; };
+
+    jobs.forEach(j => { j.frame = _ganttFrameOutline(j.coords, offset); });
+    const framed = jobs.filter(j => j.frame);
+    // 螢光黃在淺色底圖上不明顯，底下墊一層稍寬的深色虛線當描邊
+    framed.forEach(j => add(L.polygon(j.frame, Object.assign({}, base, { color: '#333', weight: w + 3, opacity: 0.75, dashArray: '17 9', smoothFactor: 0.5 }))));
+    framed.forEach(j => add(L.polygon(j.frame, Object.assign({}, base, { color: GANTT_FRAME_COLOR, weight: w, opacity: 1, dashArray: '14 12', dashOffset: '-1.5', smoothFactor: 0.5 }))));
+
+    // ========== 排文字：放在框外，並避開其他外框、管線和文字 ==========
+    const toPx = c => map.latLngToLayerPoint(c);
+    const framePx = framed.map(j => j.frame.map(toPx));
+    const allLines = currentPipeline.linestring.trim().toUpperCase().startsWith('MULTILINESTRING')
+        ? parseLineStringWithBranches(currentPipeline.linestring).branches.map(b => b.coords)
+        : [parseLineString(currentPipeline.linestring)];
+    const pipePx = [];
+    allLines.forEach(line => {
+        const px = line.map(toPx);
+        for (let i = 0; i < px.length - 1; i++) {
+            const n = Math.min(200, Math.max(1, Math.ceil(px[i].distanceTo(px[i + 1]) / 15)));
+            for (let k = 0; k < n; k++) pipePx.push([px[i].x + (px[i + 1].x - px[i].x) * k / n, px[i].y + (px[i + 1].y - px[i].y) * k / n]);
+        }
+    });
+    const inPoly = (x, y, poly) => {
+        let inside = false;
+        for (let i = 0, k = poly.length - 1; i < poly.length; k = i++) {
+            if ((poly[i].y > y) !== (poly[k].y > y) &&
+                x < (poly[k].x - poly[i].x) * (y - poly[i].y) / (poly[k].y - poly[i].y) + poly[i].x) inside = !inside;
+        }
+        return inside;
+    };
+    const measurer = document.createElement('div');
+    measurer.style.cssText = 'position:absolute;visibility:hidden;left:-9999px;top:0;';
+    map.getContainer().appendChild(measurer);
+    const placed = [];
+
+    framed.forEach(j => {
+        measurer.innerHTML = j.html;
+        const lw = measurer.firstChild.offsetWidth, lh = measurer.firstChild.offsetHeight;
+        const line = j.coords.map(toPx);
+        const segLens = line.slice(1).map((p, i) => p.distanceTo(line[i]));
+        const lineLen = segLens.reduce((s, v) => s + v, 0);
+        const half = offset / metersPerPx;
+        let best = null;
+        for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+            let d = lineLen * f, i = 0;
+            while (i < segLens.length - 1 && d > segLens[i]) { d -= segLens[i]; i++; }
+            if (!segLens[i]) continue;
+            const ux = (line[i + 1].x - line[i].x) / segLens[i], uy = (line[i + 1].y - line[i].y) / segLens[i];
+            const px = line[i].x + ux * d, py = line[i].y + uy * d;
+            for (const s of [1, -1]) {
+                const nx = -uy * s, ny = ux * s;
+                for (const gap of [14, 40, 80, 130]) {
+                    const reach = half + gap + Math.abs(nx) * lw / 2 + Math.abs(ny) * lh / 2;
+                    const x = px + nx * reach, y = py + ny * reach;
+                    const x0 = x - lw / 2 - 4, x1 = x + lw / 2 + 4, y0 = y - lh / 2 - 4, y1 = y + lh / 2 + 4;
+                    let hitLabel = 0, hitFrame = 0, hitPipe = 0;
+                    placed.forEach(b => { if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) hitLabel++; });
+                    framePx.forEach(poly => {
+                        for (let a = 0; a <= 6; a++) for (let b = 0; b <= 2; b++) {
+                            if (inPoly(x0 + (x1 - x0) * a / 6, y0 + (y1 - y0) * b / 2, poly)) hitFrame++;
+                        }
+                        poly.forEach(p => { if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) hitFrame++; });
+                    });
+                    pipePx.forEach(p => { if (p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1) hitPipe++; });
+                    const score = hitLabel * 1000 + hitFrame * 50 + hitPipe * 20 + gap * 0.3 + Math.abs(f - 0.5) * 30;
+                    if (!best || score < best.score) {
+                        best = { score, hitLabel, x, y, box: [x0, y0, x1, y1], edge: L.point(px + nx * half, py + ny * half) };
+                    }
+                }
+            }
+        }
+        if (!best || (best.hitLabel && !showAllLabels)) return;
+        placed.push(best.box);
+        const at = map.layerPointToLatLng([best.x, best.y]);
+        add(L.polyline([map.layerPointToLatLng(best.edge), at], Object.assign({}, base, { color: '#333', weight: 1.5, opacity: 0.8 })));
+        const marker = L.marker(at, {
+            icon: L.divIcon({ className: 'schedule-label-icon', html: j.html, iconSize: [lw, lh], iconAnchor: [lw / 2, lh / 2] }),
+            interactive: false,
+            zIndexOffset: 1000
+        }).addTo(map);
+        dateLabels.push(marker);
+    });
+    measurer.remove();
 }
 
 // 清除日期標註
